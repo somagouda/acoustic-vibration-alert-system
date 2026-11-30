@@ -1,0 +1,141 @@
+#define SOUND_SENSOR 34
+#define VIBRATION_SENSOR 27
+#define LED_PIN 19
+#define BUZZER_PIN 18
+
+// Sound sensitivity
+int soundThreshold = 250;
+
+// Vibration sensitivity
+int vibrationThreshold = 1;
+
+volatile int vibrationCount = 0;
+
+unsigned long lastSoundTime = 0;
+unsigned long lastVibrationTime = 0;
+unsigned long vibrationWindowStart = 0;
+unsigned long previousMillis = 0;
+
+const unsigned long vibrationWindow = 500;
+const unsigned long alertDuration = 700;
+const unsigned long blinkInterval = 200;
+
+bool ledState = LOW;
+
+// Detect vibration using interrupt
+void IRAM_ATTR vibrationISR() {
+  vibrationCount++;
+}
+
+void setup() {
+
+  Serial.begin(115200);
+
+  pinMode(VIBRATION_SENSOR, INPUT_PULLUP);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  digitalWrite(LED_PIN, LOW);
+  digitalWrite(BUZZER_PIN, LOW);
+
+  attachInterrupt(
+    digitalPinToInterrupt(VIBRATION_SENSOR),
+    vibrationISR,
+    FALLING
+  );
+
+  vibrationWindowStart = millis();
+
+  Serial.println("ESP32 SOUND AND VIBRATION MONITORING");
+  Serial.println("System Started Successfully");
+}
+
+void loop() {
+
+  // ---------------- SOUND DETECTION ----------------
+
+  int minValue = 4095;
+  int maxValue = 0;
+
+  unsigned long startTime = millis();
+
+  while (millis() - startTime < 20) {
+
+    int soundValue = analogRead(SOUND_SENSOR);
+
+    if (soundValue < minValue) {
+      minValue = soundValue;
+    }
+
+    if (soundValue > maxValue) {
+      maxValue = soundValue;
+    }
+  }
+
+  int soundLevel = maxValue - minValue;
+
+  Serial.print("Sound Level: ");
+  Serial.print(soundLevel);
+
+  if (soundLevel > soundThreshold) {
+
+    lastSoundTime = millis();
+    Serial.println(" | SOUND DETECTED!");
+
+  }
+
+  // ---------------- VIBRATION DETECTION ----------------
+
+  if (millis() - vibrationWindowStart >= vibrationWindow) {
+
+    noInterrupts();
+    int count = vibrationCount;
+    vibrationCount = 0;
+    interrupts();
+
+    Serial.print(" | Vibration Count: ");
+    Serial.println(count);
+
+    if (count >= vibrationThreshold) {
+
+      lastVibrationTime = millis();
+
+      Serial.println("STRONG VIBRATION DETECTED!");
+
+    }
+
+    vibrationWindowStart = millis();
+  }
+
+  // ---------------- ALERT SYSTEM ----------------
+
+  bool soundAlert =
+    millis() - lastSoundTime < alertDuration;
+
+  bool vibrationAlert =
+    millis() - lastVibrationTime < alertDuration;
+
+  if (soundAlert || vibrationAlert) {
+
+    // Buzzer ON
+    digitalWrite(BUZZER_PIN, HIGH);
+
+    // LED BLINK
+    if (millis() - previousMillis >= blinkInterval) {
+
+      previousMillis = millis();
+
+      ledState = !ledState;
+
+      digitalWrite(LED_PIN, ledState);
+    }
+
+  } else {
+
+    // No detection
+    digitalWrite(LED_PIN, LOW);
+    digitalWrite(BUZZER_PIN, LOW);
+
+    ledState = LOW;
+  }
+}
